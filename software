@@ -1,0 +1,124 @@
+#include <Arduino.h>
+#include "USB.h"
+#include "USBHIDGamepad.h"
+
+USBHIDGamepad Gamepad;
+
+
+PEDALES PRINCIPALES
+
+
+#define ACELERADOR 1
+#define FRENO      2
+#define EMBRAGUE   10
+
+
+POTENCIÓMETROS AUXILIARES BAJO EL VOLANTE
+
+
+const uint8_t potenciometros[4] = {4, 5, 6, 7};
+
+
+SWITCHES
+
+
+const uint8_t switchPins[10] = {
+  8, 9, 11, 12, 13,
+  14, 15, 16, 17, 18
+};
+
+
+LEER POTENCIÓMETRO
+
+
+int8_t leerPotenciometro(uint8_t pin) {
+  int valor = analogRead(pin);
+  valor = constrain(valor, 0, 4095);
+
+  return (int8_t)map(valor, 0, 4095, -127, 127);
+}
+
+
+
+void setup() {
+  Serial.begin(115200);
+  analogReadResolution(12);
+
+  pinMode(ACELERADOR, INPUT);
+  pinMode(FRENO, INPUT);
+  pinMode(EMBRAGUE, INPUT);
+
+  for (int i = 0; i < 4; i++) {
+    pinMode(potenciometros[i], INPUT);
+  }
+
+  for (int i = 0; i < 10; i++) {
+    pinMode(switchPins[i], INPUT_PULLUP);
+  }
+
+  Gamepad.begin();
+  USB.begin();
+
+  delay(1000);
+
+  Serial.println("ESP32-S3 Racing Controller");
+  Serial.println("Pedales + 10 switches + 4 potenciómetros auxiliares");
+}
+
+// =====================================================
+// LOOP
+// =====================================================
+
+void loop() {
+  // Pedales
+  int8_t acelerador = leerPotenciometro(ACELERADOR);
+  int8_t freno      = leerPotenciometro(FRENO);
+  int8_t embrague   = leerPotenciometro(EMBRAGUE);
+
+  // Potenciómetros auxiliares
+  int8_t pot[4];
+
+  for (int i = 0; i < 4; i++) {
+    pot[i] = leerPotenciometro(potenciometros[i]);
+  }
+
+  // Switches: bit 0 a bit 9
+  uint32_t botones = 0;
+
+  for (int i = 0; i < 10; i++) {
+    if (digitalRead(switchPins[i]) == LOW) {
+      botones |= (1UL << i);
+    }
+  }
+
+  // El volante lo gestiona FF Bise
+  int8_t direccion = 0;
+
+  // Enviar los ejes principales y los botones
+  Gamepad.send(
+    direccion,
+    acelerador,
+    freno,
+    embrague,
+    pot[0],  // RX - potenciómetro GPIO 4
+    pot[1],  // RY - potenciómetro GPIO 5
+    0,       // HAT
+    botones
+  );
+
+  // Mostrar las cuatro entradas auxiliares en el monitor serie
+  static unsigned long ultimoMensaje = 0;
+
+  if (millis() - ultimoMensaje >= 500) {
+    ultimoMensaje = millis();
+
+    Serial.printf(
+      "ACC:%d FRENO:%d EMB:%d | AUX4:%d AUX5:%d AUX6:%d AUX7:%d | BOTONES:%03lX\n",
+      acelerador, freno, embrague,
+      pot[0], pot[1], pot[2], pot[3],
+      (unsigned long)botones
+    );
+  }
+
+  delay(5);
+}
